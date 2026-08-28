@@ -1,6 +1,13 @@
 const UPTIMEROBOT_API = 'https://api.uptimerobot.com/v3';
 const HISTORY_DAYS = 30;
 const MAX_MONITORS = 8;
+const MONITOR_NAME_TRANSLATIONS = new Map([
+  ['Main Website', 'Trang web chính'],
+  ['Raspberry Pi 4 (Home Server)', 'Raspberry Pi 4 (máy chủ tại nhà)'],
+  ['Oracle Cloud Server', 'Máy chủ Oracle Cloud'],
+  ['CDN & Assets', 'CDN và tài nguyên'],
+  ['Cloudfly Server', 'Máy chủ Cloudfly'],
+]);
 
 function setHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', '*');
@@ -23,7 +30,7 @@ async function uptimeRobotGet(path, apiKey) {
   });
 
   if (!upstream.ok) {
-    throw new Error(`UptimeRobot responded with HTTP ${upstream.status}`);
+    throw new Error(`UptimeRobot trả về mã HTTP ${upstream.status}`);
   }
 
   return upstream.json();
@@ -53,7 +60,7 @@ function toValidDate(value, fallback) {
 function getMonitorState(status) {
   switch (String(status).toUpperCase()) {
     case 'UP':
-      return { online: true, tone: 'ok', label: 'OK' };
+      return { online: true, tone: 'ok', label: 'Hoạt động' };
     case 'PAUSED':
       return { online: null, tone: 'paused', label: 'Tạm dừng' };
     case 'STARTED':
@@ -72,6 +79,10 @@ function displayAddress(url) {
   } catch {
     return url || 'Không có địa chỉ';
   }
+}
+
+function displayName(name) {
+  return MONITOR_NAME_TRANSLATIONS.get(String(name)) || name || 'Dịch vụ chưa đặt tên';
 }
 
 function buildHistory(monitor, incidents, rangeStart, now) {
@@ -102,7 +113,7 @@ function buildHistory(monitor, incidents, rangeStart, now) {
 
     const outage = incidentsToday.find((incident) => String(incident.type).toUpperCase() === 'DOWNTIME');
     if (outage) {
-      return { date, state: 'down', message: outage.reason || 'Có ghi nhận downtime trong ngày này.' };
+      return { date, state: 'down', message: 'Có ghi nhận gián đoạn trong ngày này.' };
     }
 
     const degraded = incidentsToday.find((incident) => String(incident.type).toUpperCase() === 'SLOW_RESPONSE');
@@ -110,7 +121,7 @@ function buildHistory(monitor, incidents, rangeStart, now) {
       return { date, state: 'degraded', message: degraded.reason || 'Có ghi nhận phản hồi chậm trong ngày này.' };
     }
 
-    return { date, state: 'up', message: 'Không ghi nhận downtime trong ngày này.' };
+    return { date, state: 'up', message: 'Không ghi nhận thời gian gián đoạn trong ngày này.' };
   });
 }
 
@@ -145,13 +156,13 @@ export default async function handler(request, response) {
   }
 
   if (request.method !== 'GET') {
-    response.status(405).json({ error: 'Method not allowed.' });
+    response.status(405).json({ error: 'Phương thức không được hỗ trợ.' });
     return;
   }
 
   const apiKey = process.env.UPTIMEROBOT_API_KEY;
   if (!apiKey) {
-    response.status(500).json({ error: 'Status API is not configured.' });
+    response.status(500).json({ error: 'API trạng thái chưa được cấu hình.' });
     return;
   }
 
@@ -175,7 +186,7 @@ export default async function handler(request, response) {
 
       return {
         id: monitor.id,
-        name: monitor.friendlyName,
+        name: displayName(monitor.friendlyName),
         address: displayAddress(monitor.url),
         online: state.online,
         tone: state.tone,
@@ -191,7 +202,7 @@ export default async function handler(request, response) {
       services,
     });
   } catch (error) {
-    console.error('Unable to load UptimeRobot status:', error);
-    response.status(502).json({ error: 'Unable to retrieve monitor data.' });
+    console.error('Không thể tải dữ liệu UptimeRobot:', error);
+    response.status(502).json({ error: 'Không thể lấy dữ liệu theo dõi.' });
   }
 }
