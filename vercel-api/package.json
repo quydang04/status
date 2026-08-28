@@ -1,0 +1,10 @@
+{
+  "name": "quydang-status-api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Sanitized UptimeRobot data for the Quý Đặng status page.",
+  "engines": {
+    "node": ">=20"
+  }
+}

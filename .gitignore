@@ -1,0 +1,8 @@
+# Local dependencies and deployment metadata
+node_modules/
+.vercel/
+
+# Secrets and local environment settings
+.env
+.env.*
+!.env.example
