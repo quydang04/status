@@ -1,6 +1,7 @@
 const UPTIMEROBOT_API = 'https://api.uptimerobot.com/v3';
 const HISTORY_DAYS = 30;
-const MAX_MONITORS = 8;
+const MAX_MONITORS = 7;
+const CACHE_SECONDS = 300;
 const MONITOR_NAME_TRANSLATIONS = new Map([
   ['Main Website', 'Trang web chính'],
   ['Raspberry Pi 4 (Home Server)', 'Raspberry Pi 4 (máy chủ tại nhà)'],
@@ -9,12 +10,19 @@ const MONITOR_NAME_TRANSLATIONS = new Map([
   ['Cloudfly Server', 'Máy chủ Cloudfly'],
 ]);
 
+let cachedPayload = null;
+let cachedAt = 0;
+let loadingPayload = null;
+
 function setHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', '*');
   response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  response.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=60');
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
+}
+
+function setSuccessCacheHeaders(response) {
+  response.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60');
 }
 
 function apiUrl(path) {
@@ -118,7 +126,7 @@ function buildHistory(monitor, incidents, rangeStart, now) {
 
     const degraded = incidentsToday.find((incident) => String(incident.type).toUpperCase() === 'SLOW_RESPONSE');
     if (degraded) {
-      return { date, state: 'degraded', message: degraded.reason || 'Có ghi nhận phản hồi chậm trong ngày này.' };
+      return { date, state: 'degraded', message: 'Có ghi nhận phản hồi chậm trong ngày này.' };
     }
 
     return { date, state: 'up', message: 'Không ghi nhận thời gian gián đoạn trong ngày này.' };
@@ -126,18 +134,11 @@ function buildHistory(monitor, incidents, rangeStart, now) {
 }
 
 async function getIncidents(apiKey, start) {
-  const incidents = [];
-  let nextPath = `/incidents?started_after=${encodeURIComponent(start.toISOString())}`;
-
-  // A status page should not need a huge incident history. Three pages protect
-  // the UptimeRobot API quota while still covering an unusually noisy month.
-  for (let page = 0; nextPath && page < 3; page += 1) {
-    const result = await uptimeRobotGet(nextPath, apiKey);
-    incidents.push(...(Array.isArray(result.data) ? result.data : []));
-    nextPath = result.nextLink || null;
-  }
-
-  return incidents;
+  const result = await uptimeRobotGet(
+    `/incidents?started_after=${encodeURIComponent(start.toISOString())}`,
+    apiKey,
+  );
+  return Array.isArray(result.data) ? result.data : [];
 }
 
 function selectedMonitorNames() {
@@ -145,6 +146,61 @@ function selectedMonitorNames() {
     .split(',')
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean);
+}
+
+async function buildStatusPayload(apiKey) {
+  const { start, now } = getDateRange();
+  const monitorResult = await uptimeRobotGet('/monitors?limit=50', apiKey);
+  const incidents = await getIncidents(apiKey, start);
+  const configuredNames = selectedMonitorNames();
+  const monitors = (Array.isArray(monitorResult.data) ? monitorResult.data : [])
+    .filter((monitor) => configuredNames.length === 0 || configuredNames.includes(String(monitor.friendlyName).toLowerCase()))
+    .slice(0, MAX_MONITORS);
+  const services = [];
+
+  for (const monitor of monitors) {
+    const stats = await uptimeRobotGet(
+      `/monitors/${encodeURIComponent(monitor.id)}/stats/uptime?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(now.toISOString())}`,
+      apiKey,
+    );
+    const state = getMonitorState(monitor.status);
+    services.push({
+      id: monitor.id,
+      name: displayName(monitor.friendlyName),
+      address: displayAddress(monitor.url),
+      online: state.online,
+      tone: state.tone,
+      statusLabel: state.label,
+      uptime: Number(stats.uptime ?? 0),
+      history: buildHistory(monitor, incidents, start, now),
+    });
+  }
+
+  return {
+    updatedAt: now.toISOString(),
+    intervalSeconds: CACHE_SECONDS,
+    services,
+  };
+}
+
+async function getStatusPayload(apiKey) {
+  if (cachedPayload && Date.now() - cachedAt < CACHE_SECONDS * 1000) {
+    return cachedPayload;
+  }
+
+  if (!loadingPayload) {
+    loadingPayload = buildStatusPayload(apiKey)
+      .then((payload) => {
+        cachedPayload = payload;
+        cachedAt = Date.now();
+        return payload;
+      })
+      .finally(() => {
+        loadingPayload = null;
+      });
+  }
+
+  return loadingPayload;
 }
 
 export default async function handler(request, response) {
@@ -156,52 +212,24 @@ export default async function handler(request, response) {
   }
 
   if (request.method !== 'GET') {
+    response.setHeader('Cache-Control', 'no-store');
     response.status(405).json({ error: 'Phương thức không được hỗ trợ.' });
     return;
   }
 
   const apiKey = process.env.UPTIMEROBOT_API_KEY;
   if (!apiKey) {
+    response.setHeader('Cache-Control', 'no-store');
     response.status(500).json({ error: 'API trạng thái chưa được cấu hình.' });
     return;
   }
 
   try {
-    const { start, now } = getDateRange();
-    const [monitorResult, incidents] = await Promise.all([
-      uptimeRobotGet('/monitors?limit=50', apiKey),
-      getIncidents(apiKey, start),
-    ]);
-    const configuredNames = selectedMonitorNames();
-    const monitors = (Array.isArray(monitorResult.data) ? monitorResult.data : [])
-      .filter((monitor) => configuredNames.length === 0 || configuredNames.includes(String(monitor.friendlyName).toLowerCase()))
-      .slice(0, MAX_MONITORS);
-
-    const services = await Promise.all(monitors.map(async (monitor) => {
-      const stats = await uptimeRobotGet(
-        `/monitors/${encodeURIComponent(monitor.id)}/stats/uptime?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(now.toISOString())}`,
-        apiKey,
-      );
-      const state = getMonitorState(monitor.status);
-
-      return {
-        id: monitor.id,
-        name: displayName(monitor.friendlyName),
-        address: displayAddress(monitor.url),
-        online: state.online,
-        tone: state.tone,
-        statusLabel: state.label,
-        uptime: Number(stats.uptime ?? 0),
-        history: buildHistory(monitor, incidents, start, now),
-      };
-    }));
-
-    response.status(200).json({
-      updatedAt: now.toISOString(),
-      intervalSeconds: 300,
-      services,
-    });
+    const payload = await getStatusPayload(apiKey);
+    setSuccessCacheHeaders(response);
+    response.status(200).json(payload);
   } catch (error) {
+    response.setHeader('Cache-Control', 'no-store');
     console.error('Không thể tải dữ liệu UptimeRobot:', error);
     response.status(502).json({ error: 'Không thể lấy dữ liệu theo dõi.' });
   }
