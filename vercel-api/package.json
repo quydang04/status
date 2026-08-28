@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "description": "Sanitized UptimeRobot data for the Quý Đặng status page.",
+  "scripts": {
+    "test": "node --test"
+  },
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   }
 }

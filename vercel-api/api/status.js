@@ -3,6 +3,8 @@ const HISTORY_DAYS = 30;
 const MAX_MONITORS = 7;
 const CACHE_SECONDS = 300;
 const STATUS_ORIGIN = 'https://status.quydang.name.vn';
+const STATUS_HOST = 'status-api.quydang.name.vn';
+const UPSTREAM_TIMEOUT_MS = 4000;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 3;
 const MONITOR_NAME_TRANSLATIONS = new Map([
@@ -21,7 +23,8 @@ const requestBuckets = new Map();
 function setHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', STATUS_ORIGIN);
   response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  response.setHeader('Access-Control-Allow-Headers', 'Accept');
+  response.setHeader('Access-Control-Max-Age', '86400');
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Vary', 'Origin');
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -29,10 +32,13 @@ function setHeaders(response) {
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  response.setHeader('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'; base-uri 'none'`);
+  response.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
 }
 
 function setSuccessCacheHeaders(response) {
-  response.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400');
+  response.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
+  response.setHeader('Vercel-CDN-Cache-Control', 'max-age=300, stale-while-revalidate=60');
 }
 
 function apiUrl(path) {
@@ -45,6 +51,7 @@ async function uptimeRobotGet(path, apiKey) {
       Accept: 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
 
   if (!upstream.ok) {
@@ -151,31 +158,40 @@ async function getIncidents(apiKey, start) {
   return Array.isArray(result.data) ? result.data : [];
 }
 
-function selectedMonitorNames() {
-  return (process.env.STATUS_MONITORS || '')
+function selectedMonitorIds() {
+  const monitorIds = (process.env.STATUS_MONITOR_IDS || '')
     .split(',')
-    .map((name) => name.trim().toLowerCase())
+    .map((id) => id.trim())
     .filter(Boolean);
+
+  if (monitorIds.length === 0 || monitorIds.length > MAX_MONITORS || monitorIds.some((id) => !/^\d+$/.test(id))) {
+    throw new Error('STATUS_MONITOR_IDS chưa được cấu hình hợp lệ.');
+  }
+
+  return new Set(monitorIds);
 }
 
-async function buildStatusPayload(apiKey) {
+async function buildStatusPayload(apiKey, allowedMonitorIds) {
   const { start, now } = getDateRange();
   const monitorResult = await uptimeRobotGet('/monitors?limit=50', apiKey);
-  const incidents = await getIncidents(apiKey, start);
-  const configuredNames = selectedMonitorNames();
   const monitors = (Array.isArray(monitorResult.data) ? monitorResult.data : [])
-    .filter((monitor) => configuredNames.length === 0 || configuredNames.includes(String(monitor.friendlyName).toLowerCase()))
+    .filter((monitor) => allowedMonitorIds.has(String(monitor.id)))
     .slice(0, MAX_MONITORS);
-  const services = [];
 
-  for (const monitor of monitors) {
-    const stats = await uptimeRobotGet(
+  if (monitors.length !== allowedMonitorIds.size) {
+    throw new Error('Không tìm thấy đầy đủ monitor đã được cho phép.');
+  }
+
+  const incidentsPromise = getIncidents(apiKey, start);
+  const statsResults = await Promise.all(monitors.map((monitor) => uptimeRobotGet(
       `/monitors/${encodeURIComponent(monitor.id)}/stats/uptime?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(now.toISOString())}`,
       apiKey,
-    );
+  )));
+  const incidents = await incidentsPromise;
+  const services = monitors.map((monitor, index) => {
+    const stats = statsResults[index];
     const state = getMonitorState(monitor.status);
-    services.push({
-      id: monitor.id,
+    return {
       name: displayName(monitor.friendlyName),
       address: displayAddress(monitor.url),
       online: state.online,
@@ -183,8 +199,8 @@ async function buildStatusPayload(apiKey) {
       statusLabel: state.label,
       uptime: Number(stats.uptime ?? 0),
       history: buildHistory(monitor, incidents, start, now),
-    });
-  }
+    };
+  });
 
   return {
     updatedAt: now.toISOString(),
@@ -193,13 +209,13 @@ async function buildStatusPayload(apiKey) {
   };
 }
 
-async function getStatusPayload(apiKey) {
+async function getStatusPayload(apiKey, allowedMonitorIds) {
   if (cachedPayload && Date.now() - cachedAt < CACHE_SECONDS * 1000) {
     return cachedPayload;
   }
 
   if (!loadingPayload) {
-    loadingPayload = buildStatusPayload(apiKey)
+    loadingPayload = buildStatusPayload(apiKey, allowedMonitorIds)
       .then((payload) => {
         cachedPayload = payload;
         cachedAt = Date.now();
@@ -218,6 +234,12 @@ function getRequestHeader(request, name) {
   return Array.isArray(value) ? value[0] : String(value || '');
 }
 
+function normalizedRequestHost(request) {
+  const host = getRequestHeader(request, 'host').trim().toLowerCase();
+  const withoutPort = host.replace(/:\d+$/, '');
+  return withoutPort.replace(/\.$/, '');
+}
+
 function clientKey(request) {
   const forwardedFor = getRequestHeader(request, 'x-forwarded-for').split(',')[0].trim();
   return forwardedFor || getRequestHeader(request, 'x-vercel-ja4-digest') || 'không-xác-định';
@@ -225,7 +247,6 @@ function clientKey(request) {
 
 function isRateLimited(request) {
   const now = Date.now();
-  if (requestBuckets.size > 1000) requestBuckets.clear();
   for (const [key, bucket] of requestBuckets) {
     if (now - bucket.startedAt >= RATE_LIMIT_WINDOW_MS) requestBuckets.delete(key);
   }
@@ -233,6 +254,9 @@ function isRateLimited(request) {
   const key = clientKey(request);
   const bucket = requestBuckets.get(key);
   if (!bucket) {
+    if (requestBuckets.size >= 1000) {
+      requestBuckets.delete(requestBuckets.keys().next().value);
+    }
     requestBuckets.set(key, { startedAt: now, count: 1 });
     return false;
   }
@@ -249,12 +273,13 @@ function hasQueryParameters(request) {
 export default async function handler(request, response) {
   setHeaders(response);
 
-  if (request.method === 'OPTIONS') {
-    response.status(204).end();
+  if (normalizedRequestHost(request) !== STATUS_HOST) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.status(421).json({ error: 'Tên miền yêu cầu không hợp lệ.' });
     return;
   }
 
-  if (request.method !== 'GET') {
+  if (request.method !== 'GET' && request.method !== 'OPTIONS') {
     response.setHeader('Cache-Control', 'no-store');
     response.status(405).json({ error: 'Phương thức không được hỗ trợ.' });
     return;
@@ -263,6 +288,12 @@ export default async function handler(request, response) {
   if (getRequestHeader(request, 'origin') !== STATUS_ORIGIN) {
     response.setHeader('Cache-Control', 'no-store');
     response.status(403).json({ error: 'Nguồn gửi yêu cầu không được phép.' });
+    return;
+  }
+
+  if (request.method === 'OPTIONS') {
+    response.setHeader('Cache-Control', 'no-store');
+    response.status(204).end();
     return;
   }
 
@@ -286,8 +317,18 @@ export default async function handler(request, response) {
     return;
   }
 
+  let allowedMonitorIds;
   try {
-    const payload = await getStatusPayload(apiKey);
+    allowedMonitorIds = selectedMonitorIds();
+  } catch (error) {
+    response.setHeader('Cache-Control', 'no-store');
+    console.error('Cấu hình monitor không hợp lệ:', error?.message || 'Lỗi không xác định');
+    response.status(500).json({ error: 'API trạng thái chưa được cấu hình.' });
+    return;
+  }
+
+  try {
+    const payload = await getStatusPayload(apiKey, allowedMonitorIds);
     setSuccessCacheHeaders(response);
     response.status(200).json(payload);
   } catch (error) {

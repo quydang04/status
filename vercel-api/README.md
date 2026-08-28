@@ -24,7 +24,7 @@ It keeps the UptimeRobot API key on Vercel, reads monitor status plus 30-day upt
 3. In the Vercel project, open **Settings → Environment Variables** and add:
 
    - `UPTIMEROBOT_API_KEY`: the **Read-only API Key** from UptimeRobot.
-   - `STATUS_MONITORS` (optional): `Website,Blog,API,CDN & Assets`.
+   - `STATUS_MONITOR_IDS`: danh sách tối đa 7 ID monitor công khai, phân tách bằng dấu phẩy. API sẽ từ chối hoạt động nếu danh sách này thiếu hoặc không hợp lệ, thay vì tự động công khai mọi monitor trong tài khoản.
 
 4. Deploy again so the secret is available:
 
@@ -32,12 +32,14 @@ It keeps the UptimeRobot API key on Vercel, reads monitor status plus 30-day upt
    vercel --prod
    ```
 
-5. Copy the final endpoint, for example:
+5. Attach the production custom domain `status-api.quydang.name.vn`, then use this endpoint:
 
    ```text
-   https://quydang-status-api.vercel.app/api/status
+   https://status-api.quydang.name.vn/api/status
    ```
 
 6. Put that URL in `../status-config.js` as `window.STATUS_API_URL` and publish the static status page as usual.
 
 Do not add a real key to `.env.example`, `status-config.js`, GitHub, or a chat message.
+
+Production chỉ chấp nhận yêu cầu gửi tới `status-api.quydang.name.vn` với `Origin: https://status.quydang.name.vn`. Giới hạn tốc độ tại Vercel Firewall nên được bật để bảo vệ quota trên toàn bộ phiên bản serverless; bộ giới hạn trong mã chỉ là lớp dự phòng cho từng tiến trình.
