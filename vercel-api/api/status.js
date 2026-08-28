@@ -2,6 +2,9 @@ const UPTIMEROBOT_API = 'https://api.uptimerobot.com/v3';
 const HISTORY_DAYS = 30;
 const MAX_MONITORS = 7;
 const CACHE_SECONDS = 300;
+const STATUS_ORIGIN = 'https://status.quydang.name.vn';
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_REQUESTS_PER_WINDOW = 3;
 const MONITOR_NAME_TRANSLATIONS = new Map([
   ['Main Website', 'Trang web chính'],
   ['Raspberry Pi 4 (Home Server)', 'Raspberry Pi 4 (máy chủ tại nhà)'],
@@ -13,16 +16,23 @@ const MONITOR_NAME_TRANSLATIONS = new Map([
 let cachedPayload = null;
 let cachedAt = 0;
 let loadingPayload = null;
+const requestBuckets = new Map();
 
 function setHeaders(response) {
-  response.setHeader('Access-Control-Allow-Origin', '*');
+  response.setHeader('Access-Control-Allow-Origin', STATUS_ORIGIN);
   response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Vary', 'Origin');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('X-Frame-Options', 'DENY');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 }
 
 function setSuccessCacheHeaders(response) {
-  response.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60');
+  response.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400');
 }
 
 function apiUrl(path) {
@@ -203,6 +213,39 @@ async function getStatusPayload(apiKey) {
   return loadingPayload;
 }
 
+function getRequestHeader(request, name) {
+  const value = request.headers?.[name] ?? request.headers?.get?.(name);
+  return Array.isArray(value) ? value[0] : String(value || '');
+}
+
+function clientKey(request) {
+  const forwardedFor = getRequestHeader(request, 'x-forwarded-for').split(',')[0].trim();
+  return forwardedFor || getRequestHeader(request, 'x-vercel-ja4-digest') || 'không-xác-định';
+}
+
+function isRateLimited(request) {
+  const now = Date.now();
+  if (requestBuckets.size > 1000) requestBuckets.clear();
+  for (const [key, bucket] of requestBuckets) {
+    if (now - bucket.startedAt >= RATE_LIMIT_WINDOW_MS) requestBuckets.delete(key);
+  }
+
+  const key = clientKey(request);
+  const bucket = requestBuckets.get(key);
+  if (!bucket) {
+    requestBuckets.set(key, { startedAt: now, count: 1 });
+    return false;
+  }
+
+  if (bucket.count >= MAX_REQUESTS_PER_WINDOW) return true;
+  bucket.count += 1;
+  return false;
+}
+
+function hasQueryParameters(request) {
+  return String(request.url || '').includes('?');
+}
+
 export default async function handler(request, response) {
   setHeaders(response);
 
@@ -214,6 +257,25 @@ export default async function handler(request, response) {
   if (request.method !== 'GET') {
     response.setHeader('Cache-Control', 'no-store');
     response.status(405).json({ error: 'Phương thức không được hỗ trợ.' });
+    return;
+  }
+
+  if (getRequestHeader(request, 'origin') !== STATUS_ORIGIN) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.status(403).json({ error: 'Nguồn gửi yêu cầu không được phép.' });
+    return;
+  }
+
+  if (hasQueryParameters(request)) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.status(400).json({ error: 'Yêu cầu không hợp lệ.' });
+    return;
+  }
+
+  if (isRateLimited(request)) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Retry-After', '60');
+    response.status(429).json({ error: 'Có quá nhiều yêu cầu. Vui lòng thử lại sau một phút.' });
     return;
   }
 
@@ -230,7 +292,7 @@ export default async function handler(request, response) {
     response.status(200).json(payload);
   } catch (error) {
     response.setHeader('Cache-Control', 'no-store');
-    console.error('Không thể tải dữ liệu UptimeRobot:', error);
+    console.error('Không thể tải dữ liệu UptimeRobot:', error?.message || 'Lỗi không xác định');
     response.status(502).json({ error: 'Không thể lấy dữ liệu theo dõi.' });
   }
 }
