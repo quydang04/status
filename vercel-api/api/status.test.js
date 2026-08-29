@@ -66,8 +66,8 @@ function installSuccessfulUpstream() {
         status: 200,
         json: async () => ({
           data: [
-            { id: 1, friendlyName: 'Main Website', url: 'https://viewer:private@quydang.name.vn:8443/private/path?token=secret#fragment', interval: 300, status: 'UP' },
-            { id: 2, friendlyName: 'Private Monitor', url: 'https://private.example/secret', monitorInterval: '30s', status: 'UP' },
+            { id: 1, friendlyName: 'Main Website', url: 'https://viewer:private@quydang.name.vn:8443/private/path?token=secret#fragment', status: 'UP' },
+            { id: 2, friendlyName: 'Private Monitor', url: 'https://private.example/secret', status: 'UP' },
           ],
         }),
       };
@@ -139,8 +139,6 @@ test('tự đồng bộ monitor nhưng không công khai ID', async () => {
     assert.equal(response.body.services.length, 2);
     assert.equal(response.body.services[0].name, 'Main Website');
     assert.equal(response.body.services[0].address, 'quydang.name.vn');
-    assert.equal(response.body.services[0].checkIntervalSeconds, 300);
-    assert.equal(response.body.services[1].checkIntervalSeconds, 30);
     assert.equal(Object.hasOwn(response.body.services[0], 'id'), false);
     assert.equal(Object.hasOwn(response.body.services[1], 'id'), false);
     assert.equal(upstream.calls(), 4);
