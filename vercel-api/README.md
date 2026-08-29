@@ -2,7 +2,7 @@
 
 This project exposes one public endpoint: `/api/status`.
 
-It keeps the UptimeRobot API key on Vercel, reads monitor status plus 30-day uptime, and returns only safe data for the public status page. Responses are cached by Vercel's CDN for five minutes.
+It keeps the UptimeRobot API key on Vercel, reads monitor status plus 30-day uptime, and returns only safe data for the public status page. Responses are cached by Vercel's CDN for one minute, so normal monitor changes appear promptly.
 
 ## Deploy without connecting a repository
 

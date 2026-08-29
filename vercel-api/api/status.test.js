@@ -145,11 +145,11 @@ test('chỉ trả monitor được cho phép và không công khai ID', async ()
     await handler(createRequest(), response);
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.services.length, 1);
-    assert.equal(response.body.services[0].name, 'Trang web chính');
+    assert.equal(response.body.services[0].name, 'Main Website');
     assert.equal(response.body.services[0].address, 'quydang.name.vn');
     assert.equal(Object.hasOwn(response.body.services[0], 'id'), false);
     assert.equal(upstream.calls(), 3);
-    assert.equal(response.headers.get('vercel-cdn-cache-control'), 'max-age=300, stale-while-revalidate=60');
+    assert.equal(response.headers.get('vercel-cdn-cache-control'), 'max-age=60');
   } finally {
     upstream.restore();
     restoreEnvironment();
@@ -218,6 +218,48 @@ test('các thống kê monitor chạy song song trong ngân sách hàm', async (
     assert.equal(calls, 9);
     assert.equal(peakStats, 7);
   } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnvironment();
+  }
+});
+
+test('một monitor hoặc lịch sử lỗi không làm hỏng toàn bộ trạng thái', async () => {
+  const restoreEnvironment = installEnvironment('1,2');
+  const originalFetch = globalThis.fetch;
+  const originalConsoleWarn = console.warn;
+  console.warn = () => {};
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/monitors?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            { id: 1, friendlyName: 'Main Website', url: 'https://quydang.name.vn', status: 'UP' },
+            { id: 2, friendlyName: 'API', url: 'https://api.quydang.name.vn', status: 'DOWN' },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes('/incidents?')) return { ok: false, status: 403 };
+    if (String(url).includes('/monitors/1/stats/uptime')) {
+      return { ok: true, status: 200, json: async () => ({ uptime: 100 }) };
+    }
+    if (String(url).includes('/monitors/2/stats/uptime')) return { ok: false, status: 400 };
+    throw new Error(`URL upstream ngoài dự kiến: ${url}`);
+  };
+  try {
+    const handler = await freshHandler('partial-upstream-failure');
+    const response = createResponse();
+    await handler(createRequest(), response);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.services.length, 2);
+    assert.equal(response.body.services[0].uptime, 100);
+    assert.equal(response.body.services[1].uptime, null);
+    assert.equal(response.body.services[1].tone, 'error');
+    assert.equal(response.body.services[0].history[29].state, 'unknown');
+  } finally {
+    console.warn = originalConsoleWarn;
     globalThis.fetch = originalFetch;
     restoreEnvironment();
   }

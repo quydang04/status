@@ -1,19 +1,16 @@
 const UPTIMEROBOT_API = 'https://api.uptimerobot.com/v3';
 const HISTORY_DAYS = 30;
 const MAX_MONITORS = 7;
-const CACHE_SECONDS = 300;
+// A short CDN cache makes monitor edits visible promptly while keeping the
+// worst-case v3 API usage below UptimeRobot's 10 requests/minute free limit:
+// 1 monitor list + 1 incident list + at most 7 uptime requests = 9 calls.
+const CACHE_SECONDS = 60;
+const STALE_CACHE_SECONDS = 60 * 60;
 const STATUS_ORIGIN = 'https://status.quydang.name.vn';
 const STATUS_HOST = 'status-api.quydang.name.vn';
 const UPSTREAM_TIMEOUT_MS = 4000;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 3;
-const MONITOR_NAME_TRANSLATIONS = new Map([
-  ['Main Website', 'Trang web chính'],
-  ['Raspberry Pi 4 (Home Server)', 'Raspberry Pi 4 (máy chủ tại nhà)'],
-  ['Oracle Cloud Server', 'Máy chủ Oracle Cloud'],
-  ['CDN & Assets', 'CDN và tài nguyên'],
-  ['Cloudfly Server', 'Máy chủ Cloudfly'],
-]);
 
 let cachedPayload = null;
 let cachedAt = 0;
@@ -37,8 +34,8 @@ function setHeaders(response) {
 }
 
 function setSuccessCacheHeaders(response) {
-  response.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
-  response.setHeader('Vercel-CDN-Cache-Control', 'max-age=300, stale-while-revalidate=60');
+  response.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  response.setHeader('Vercel-CDN-Cache-Control', `max-age=${CACHE_SECONDS}`);
 }
 
 function apiUrl(path) {
@@ -46,19 +43,32 @@ function apiUrl(path) {
 }
 
 async function uptimeRobotGet(path, apiKey) {
-  const upstream = await fetch(apiUrl(path), {
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  });
+  let lastError;
 
-  if (!upstream.ok) {
-    throw new Error(`UptimeRobot trả về mã HTTP ${upstream.status}`);
+  // A short retry protects the page from an occasional upstream 429/5xx while
+  // still staying comfortably inside this function's 10-second budget.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const upstream = await fetch(apiUrl(path), {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+
+      if (upstream.ok) return upstream.json();
+      lastError = new Error(`UptimeRobot trả về mã HTTP ${upstream.status}`);
+      if (upstream.status !== 429 && upstream.status < 500) break;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 1) break;
+    }
+
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
-  return upstream.json();
+  throw lastError || new Error('Không thể kết nối đến UptimeRobot.');
 }
 
 function startOfUtcDay(date) {
@@ -107,10 +117,10 @@ function displayAddress(url) {
 }
 
 function displayName(name) {
-  return MONITOR_NAME_TRANSLATIONS.get(String(name)) || name || 'Dịch vụ chưa đặt tên';
+  return String(name || '').trim() || 'Dịch vụ chưa đặt tên';
 }
 
-function buildHistory(monitor, incidents, rangeStart, now) {
+function buildHistory(monitor, incidents, rangeStart, now, hasIncidentData) {
   const monitorIncidents = incidents.filter((incident) => Number(incident.monitor?.id) === Number(monitor.id));
   const createdAt = toValidDate(monitor.createDateTime, rangeStart);
 
@@ -124,6 +134,10 @@ function buildHistory(monitor, incidents, rangeStart, now) {
 
     if (dayEnd < createdAt) {
       return { date, state: 'unknown', message: 'Dịch vụ chưa được theo dõi vào ngày này.' };
+    }
+
+    if (!hasIncidentData) {
+      return { date, state: 'unknown', message: 'Lịch sử sự cố đang tạm thời chưa khả dụng.' };
     }
 
     const incidentsToday = monitorIncidents.filter((incident) => {
@@ -158,6 +172,17 @@ async function getIncidents(apiKey, start) {
   return Array.isArray(result.data) ? result.data : [];
 }
 
+async function getIncidentsSafely(apiKey, start) {
+  try {
+    return { incidents: await getIncidents(apiKey, start), available: true };
+  } catch (error) {
+    // Incident history is supplementary. A permission or temporary upstream
+    // failure must not take the whole status page down.
+    console.warn('Không thể tải lịch sử sự cố UptimeRobot:', error?.message || 'Lỗi không xác định');
+    return { incidents: [], available: false };
+  }
+}
+
 function selectedMonitorIds() {
   const monitorIds = (process.env.STATUS_MONITOR_IDS || '')
     .split(',')
@@ -178,27 +203,37 @@ async function buildStatusPayload(apiKey, allowedMonitorIds) {
     .filter((monitor) => allowedMonitorIds.has(String(monitor.id)))
     .slice(0, MAX_MONITORS);
 
-  if (monitors.length !== allowedMonitorIds.size) {
-    throw new Error('Không tìm thấy đầy đủ monitor đã được cho phép.');
+  if (monitors.length === 0) {
+    throw new Error('Không tìm thấy monitor công khai nào đã được cho phép.');
   }
 
-  const incidentsPromise = getIncidents(apiKey, start);
-  const statsResults = await Promise.all(monitors.map((monitor) => uptimeRobotGet(
+  if (monitors.length !== allowedMonitorIds.size) {
+    console.warn('Một hoặc nhiều monitor trong STATUS_MONITOR_IDS không còn khả dụng.');
+  }
+
+  const incidentsPromise = getIncidentsSafely(apiKey, start);
+  const statsResults = await Promise.allSettled(monitors.map((monitor) => uptimeRobotGet(
       `/monitors/${encodeURIComponent(monitor.id)}/stats/uptime?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(now.toISOString())}`,
       apiKey,
   )));
-  const incidents = await incidentsPromise;
+  const { incidents, available: hasIncidentData } = await incidentsPromise;
   const services = monitors.map((monitor, index) => {
-    const stats = statsResults[index];
+    const statsResult = statsResults[index];
+    const stats = statsResult.status === 'fulfilled' ? statsResult.value : null;
     const state = getMonitorState(monitor.status);
+
+    if (!stats) {
+      console.warn(`Không thể tải thống kê uptime cho monitor ${monitor.id}:`, statsResult.reason?.message || 'Lỗi không xác định');
+    }
+
     return {
       name: displayName(monitor.friendlyName),
       address: displayAddress(monitor.url),
       online: state.online,
       tone: state.tone,
       statusLabel: state.label,
-      uptime: Number(stats.uptime ?? 0),
-      history: buildHistory(monitor, incidents, start, now),
+      uptime: stats && Number.isFinite(Number(stats.uptime)) ? Number(stats.uptime) : null,
+      history: buildHistory(monitor, incidents, start, now, hasIncidentData),
     };
   });
 
@@ -227,6 +262,11 @@ async function getStatusPayload(apiKey, allowedMonitorIds) {
   }
 
   return loadingPayload;
+}
+
+function getCachedPayloadIfUsable() {
+  if (!cachedPayload || Date.now() - cachedAt > STALE_CACHE_SECONDS * 1000) return null;
+  return cachedPayload;
 }
 
 function getRequestHeader(request, name) {
@@ -332,6 +372,14 @@ export default async function handler(request, response) {
     setSuccessCacheHeaders(response);
     response.status(200).json(payload);
   } catch (error) {
+    const fallbackPayload = getCachedPayloadIfUsable();
+    if (fallbackPayload) {
+      console.warn('Đang dùng dữ liệu trạng thái lưu tạm:', error?.message || 'Lỗi không xác định');
+      response.setHeader('X-Status-Data-Stale', 'true');
+      setSuccessCacheHeaders(response);
+      response.status(200).json(fallbackPayload);
+      return;
+    }
     response.setHeader('Cache-Control', 'no-store');
     console.error('Không thể tải dữ liệu UptimeRobot:', error?.message || 'Lỗi không xác định');
     response.status(502).json({ error: 'Không thể lấy dữ liệu theo dõi.' });

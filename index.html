@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ZxnPlSSBUUbZuBGPx6oSSyvHTTffu8+3AEo48r7DD9U=' 'sha256-RLkpvWXWaH0WHfcPARiuwa9epwn86pz0b/YdIpMPKbw=' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src https://fonts.gstatic.com https://unpkg.com; img-src 'self' data:; connect-src https://status-api.quydang.name.vn; frame-src mailto:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'; manifest-src 'none'; upgrade-insecure-requests" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ZxnPlSSBUUbZuBGPx6oSSyvHTTffu8+3AEo48r7DD9U=' 'sha256-RLkpvWXWaH0WHfcPARiuwa9epwn86pz0b/YdIpMPKbw=' 'sha256-3oTAcS6WZR1FAo1zYWl/TjwJgllEnhJt5BnhthvZ6Cg=' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src https://fonts.gstatic.com https://unpkg.com; img-src 'self' data:; connect-src https://status-api.quydang.name.vn; frame-src mailto:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'; manifest-src 'none'; upgrade-insecure-requests" />
     <meta name="description" content="Trang trạng thái dịch vụ của Quý Đặng Blog." />
     <meta name="theme-color" content="#3f51b5" />
     <title>Trạng thái dịch vụ — Quý Đặng Blog</title>
@@ -45,21 +45,53 @@
       .mdui-toolbar { background:var(--header-bg); }.site-footer { background:var(--footer-bg); }main .status-hero { background:var(--hero-bg); box-shadow:var(--hero-shadow); }main .hero-badge { border-color:var(--badge-border); color:var(--badge-text); background:var(--badge-bg); }main .status-summary { border-color:var(--summary-border); background:var(--summary-bg); box-shadow:var(--summary-shadow); }.summary-icon { background:var(--summary-icon-bg); }.refresh-button { background:var(--button-bg); }.refresh-button:hover { background:var(--button-hover); }.service-row { box-shadow:var(--row-shadow); }.mdui-menu#theme-menu { border-color:var(--menu-border); box-shadow:var(--menu-shadow); }.mdui-menu#theme-menu a:hover { background:var(--menu-hover); }main .skeleton.skeleton::after { background:linear-gradient(90deg,transparent,var(--skeleton-glare),transparent); }.status-summary.has-incident { border-color:var(--incident-summary-border); background:var(--incident-summary-bg); }
       @media (max-width:720px) { #themeSwitchBtn { margin-left:0; }.status-page { max-width:1120px; }.status-content,.skeleton-list { padding:15px; }.service-row,.skeleton-row { min-height:auto; margin-bottom:15px; padding:23px 20px; }.service-card-main { margin-bottom:20px; }.skeleton-row .skeleton.bars { margin-top:22px; } }
       @media (max-width:720px) { .status-content,.skeleton-list { padding:15px; }.service-row { margin-bottom:15px; padding:23px 20px; }.service-card-main { gap:15px; margin-bottom:20px; }.service-label { align-items:flex-start; flex-direction:column; gap:9px; }.service-label strong { font-size:1.08rem; }.service-label small { margin-top:5px; font-size:.82rem; }.uptime-number { padding-top:2px; font-size:.82rem; white-space:nowrap; }.uptime-bars { gap:5px; }.uptime-bar { height:32px; border-radius:4px; }.skeleton-row { min-height:125px; padding:24px 20px; }.skeleton-row .skeleton.bars { height:32px; margin-top:22px; }.uptime-tooltip { width:230px; padding:19px 20px; } }
+      /* Compact, touch-friendly service cards for phones. */
+      @media (min-width:721px) {
+        .status-page { max-width:1280px; }
+        .status-content { padding:32px 36px 46px; }
+        .service-row { min-height:224px; margin-bottom:44px; padding:39px 36px 35px; border-radius:9px; }
+        .service-card-main { min-height:72px; margin-bottom:29px; }
+        .uptime-number { align-self:flex-end; padding:0; }
+        .uptime-bars { gap:8px; }
+        .uptime-bar { height:45px; border-radius:4px; }
+      }
+      @media (max-width:720px) {
+        .status-page { padding:16px 14px 28px; }
+        .status-hero { min-height:210px; padding:30px 23px; }
+        .status-card-top { align-items:flex-start; padding:19px 18px 15px; }
+        .service-row { min-height:0; margin-bottom:14px; padding:21px 18px 20px; border-radius:9px; }
+        .service-card-main { display:block; margin-bottom:19px; }
+        .service-label { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:10px; row-gap:6px; align-items:center; }
+        .service-label > div { display:contents; }
+        .service-label strong { grid-column:1; grid-row:1; min-width:0; font-size:1rem; }
+        .service-label small { grid-column:1 / -1; grid-row:2; min-width:0; margin:0; font-size:.8rem; }
+        .status-pill { grid-column:2; grid-row:1; justify-self:end; padding:6px 10px; font-size:.75rem; white-space:nowrap; }
+        .uptime-number { margin-top:12px; padding:0; font-size:.84rem; text-align:left; white-space:normal; }
+        .uptime-number small { margin-left:4px; white-space:nowrap; }
+        .uptime-bars { gap:4px; }
+        .uptime-bar { height:30px; border-radius:4px; }
+      }
+      @media (max-width:390px) {
+        .service-row { padding:19px 16px; }
+        .service-label strong { font-size:.95rem; }
+        .status-pill { padding:5px 8px; font-size:.71rem; }
+        .uptime-bars { gap:3px; }
+      }
     </style>
   </head>
   <body class="mdui-theme-primary-indigo mdui-theme-accent-pink">
     <script>(function(){const preference=localStorage.getItem('themePreference')||'system',dark=preference==='dark'||(preference==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(dark){document.documentElement.setAttribute('data-theme','dark');document.body.classList.add('mdui-theme-layout-dark');}})();</script>
     <div class="scroll-progress" aria-hidden="true"></div><div class="spa-loading active" aria-hidden="true"></div>
     <div class="mdui-appbar mdui-appbar-fixed countdown-appbar"><div class="mdui-toolbar mdui-color-theme">
-      <div class="logo-container"><a href="https://quydang.name.vn" class="mdui-btn mdui-btn-icon mdui-ripple" target="_blank" rel="noreferrer" aria-label="Quý Đặng"><img src="assets/favicon.png" width="30" height="30" alt="Logo Quý Đặng" /></a></div>
+      <div class="logo-container"><a href="https://quydang.name.vn" class="mdui-btn mdui-btn-icon mdui-ripple" aria-label="Quý Đặng"><img src="assets/favicon.png" width="30" height="30" alt="Logo Quý Đặng" /></a></div>
       <div class="mdui-toolbar-spacer"></div>
-      <a href="https://quydang.name.vn" class="mdui-btn mdui-btn-icon mdui-ripple" target="_blank" rel="noreferrer" title="Trang chủ" aria-label="Trang chủ"><i class="mdui-icon material-icons">home</i></a>
+      <a href="https://quydang.name.vn" class="mdui-btn mdui-btn-icon mdui-ripple" title="Trang chủ" aria-label="Trang chủ"><i class="mdui-icon material-icons">home</i></a>
       <button id="themeSwitchBtn" class="mdui-btn mdui-btn-icon mdui-ripple" type="button" title="Đổi giao diện" aria-label="Đổi giao diện" aria-expanded="false" aria-controls="theme-menu"><i class="mdui-icon material-icons" id="themeIcon">dark_mode</i></button>
       <ul class="mdui-menu" id="theme-menu"><li class="mdui-menu-item"><a href="#" class="mdui-ripple" data-theme-value="light"><i class="mdui-menu-item-icon mdui-icon material-icons">wb_sunny</i>Sáng</a></li><li class="mdui-menu-item"><a href="#" class="mdui-ripple" data-theme-value="dark"><i class="mdui-menu-item-icon mdui-icon material-icons">nightlight</i>Tối</a></li><li class="mdui-menu-item"><a href="#" class="mdui-ripple" data-theme-value="system"><i class="mdui-menu-item-icon mdui-icon material-icons">brightness_auto</i>Hệ thống</a></li></ul>
     </div></div>
 
     <main class="mdui-container status-page" aria-busy="true">
-      <section class="status-hero" aria-labelledby="page-title"><div class="hero-bg-layer" aria-hidden="true"><div class="hero-gradient-orb orb-1"></div><div class="hero-gradient-orb orb-2"></div><div class="hero-gradient-orb orb-3"></div><div class="hero-noise"></div></div><div class="hero-copy"><span class="hero-badge" id="hero-status"><span class="pulse"></span><span id="hero-status-text">đang kiểm tra hệ thống</span></span><h1 id="page-title">Trạng thái dịch vụ<br /><span>của Quý Đặng Blog.</span></h1><p>Trạng thái trang web và các dịch vụ công khai sẽ được cập nhật mỗi 5 phút.</p></div></section>
+      <section class="status-hero" aria-labelledby="page-title"><div class="hero-bg-layer" aria-hidden="true"><div class="hero-gradient-orb orb-1"></div><div class="hero-gradient-orb orb-2"></div><div class="hero-gradient-orb orb-3"></div><div class="hero-noise"></div></div><div class="hero-copy"><span class="hero-badge" id="hero-status"><span class="pulse"></span><span id="hero-status-text">đang kiểm tra hệ thống</span></span><h1 id="page-title">Trạng thái dịch vụ<br /><span>của Quý Đặng Blog.</span></h1><p>Trạng thái trang web và các dịch vụ công khai sẽ được cập nhật mỗi phút.</p></div></section>
       <section class="status-summary" id="status-summary" aria-labelledby="overall-status"><div class="summary-icon" id="summary-icon" aria-hidden="true"><i class="material-icons">check</i></div><div class="summary-copy"><h2 id="overall-status">Đang kiểm tra trạng thái hệ thống</h2><p id="overall-status-detail">Đang kết nối tới các dịch vụ…</p></div><div class="summary-time">cập nhật lần cuối<br /><time id="last-updated">đang tải…</time></div></section>
       <section class="status-card" id="services" aria-labelledby="services-title"><div class="status-card-top"><div><h2 id="services-title">Dịch vụ đang theo dõi</h2><p>Lịch sử hoạt động trong 30 ngày gần nhất.</p></div><button class="refresh-button mdui-ripple" id="refresh-status" type="button"><i class="material-icons">refresh</i><span class="desktop-only">Làm mới</span></button></div><div class="skeleton-list" id="status-skeleton" aria-label="Đang tải trạng thái"><div class="skeleton-row"><span class="skeleton"></span><span class="skeleton bars"></span><span class="skeleton"></span></div><div class="skeleton-row"><span class="skeleton"></span><span class="skeleton bars"></span><span class="skeleton"></span></div><div class="skeleton-row"><span class="skeleton"></span><span class="skeleton bars"></span><span class="skeleton"></span></div><div class="skeleton-row"><span class="skeleton"></span><span class="skeleton bars"></span><span class="skeleton"></span></div></div><div class="status-content" id="status-content" hidden></div></section>
       <section class="incident-report" aria-labelledby="incident-title"><div><h2 id="incident-title">Phát hiện sự cố?</h2><p>Hãy gửi mô tả ngắn để mình kiểm tra sớm nhất có thể.</p></div><a class="incident-button mdui-ripple" id="report-incident" href="#"><i class="material-icons">report_problem</i>Báo cáo sự cố</a></section>
@@ -101,6 +133,77 @@
       refreshButton.addEventListener('click',()=>{refreshButton.classList.add('loading');refreshStatuses(false);});document.getElementById('report-incident').addEventListener('click',(event)=>{event.preventDefault();openEmail();});function openEmail(){var email='contact@quydang.name.vn';var mailtoLink='mailto:'+email;var gmailWebLink='https://mail.google.com/mail/?view=cm&fs=1&to='+email;mdui.snackbar({message:'Đang mở ứng dụng email...',position:'top',buttonText:'ĐÓNG',timeout:0,onButtonClick:function(){}});var start=Date.now();var iframe=document.createElement('iframe');iframe.style.display='none';iframe.src=mailtoLink;document.body.appendChild(iframe);setTimeout(function(){var elapsed=Date.now()-start;if(elapsed<2000){window.open(gmailWebLink,'_blank','noopener,noreferrer');}document.body.removeChild(iframe);},1000);}refreshStatuses(true);window.setInterval(()=>refreshStatuses(false),300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshStatuses(false);});document.getElementById('year').textContent=new Date().getFullYear();
       const progress=document.querySelector('.scroll-progress');function updateScrollProgress(){const maxScroll=document.documentElement.scrollHeight-window.innerHeight;progress.style.width=`${maxScroll>0?(window.scrollY/maxScroll)*100:0}%`;}window.addEventListener('scroll',updateScrollProgress,{passive:true});window.addEventListener('resize',updateScrollProgress);updateScrollProgress();
       const root=document.documentElement,themeSwitchBtn=document.getElementById('themeSwitchBtn'),themeIcon=document.getElementById('themeIcon'),themeMenu=document.getElementById('theme-menu'),prefersDark=window.matchMedia('(prefers-color-scheme: dark)');let themeTransitionTimer;function applyStatusTheme(preference){const dark=preference==='dark'||(preference==='system'&&prefersDark.matches);document.body.classList.add('theme-transitioning');window.clearTimeout(themeTransitionTimer);themeTransitionTimer=window.setTimeout(()=>document.body.classList.remove('theme-transitioning'),450);root.dataset.theme=dark?'dark':'light';document.body.classList.toggle('mdui-theme-layout-dark',dark);document.querySelector('meta[name="theme-color"]').setAttribute('content',dark?'#252a69':'#3f51b5');themeIcon.textContent=({light:'wb_sunny',dark:'nightlight',system:'brightness_auto'})[preference]||'dark_mode';}function closeThemeMenu(){themeMenu.classList.remove('theme-menu-open');themeSwitchBtn.setAttribute('aria-expanded','false');}function toggleThemeMenu(){const willOpen=!themeMenu.classList.contains('theme-menu-open');themeMenu.classList.toggle('theme-menu-open',willOpen);themeSwitchBtn.setAttribute('aria-expanded',String(willOpen));}let themePreference=localStorage.getItem('themePreference')||'system';applyStatusTheme(themePreference);prefersDark.addEventListener('change',()=>{if(themePreference==='system')applyStatusTheme('system');});themeSwitchBtn.addEventListener('click',(event)=>{event.preventDefault();event.stopPropagation();toggleThemeMenu();});document.addEventListener('click',(event)=>{if(!themeMenu.contains(event.target)&&!themeSwitchBtn.contains(event.target))closeThemeMenu();});document.addEventListener('keydown',(event)=>{if(event.key==='Escape')closeThemeMenu();});document.querySelectorAll('[data-theme-value]').forEach((item)=>item.addEventListener('click',(event)=>{event.preventDefault();themePreference=item.dataset.themeValue;localStorage.setItem('themePreference',themePreference);applyStatusTheme(themePreference);closeThemeMenu();}));
+    </script>
+    <script>
+      (() => {
+        const minimumAutoRefreshMs = 60 * 1000;
+        let automaticRefreshTimer = null;
+        let hasSuccessfulRemoteStatus = Boolean(lastStatusUpdatedAt);
+        let lastRefreshStartedAt = 0;
+
+        function nextRefreshDelay() {
+          const configuredInterval = Number(statusIntervalSeconds) * 1000;
+          return Math.max(minimumAutoRefreshMs, Math.min(5 * minimumAutoRefreshMs, configuredInterval || 300000));
+        }
+
+        function scheduleStatusRefresh(delay = nextRefreshDelay()) {
+          window.clearTimeout(automaticRefreshTimer);
+          automaticRefreshTimer = window.setTimeout(() => refreshStatuses(false), delay);
+        }
+
+        async function refreshStatusPage(showSkeleton = false) {
+          if (isChecking) {
+            scheduleStatusRefresh(1000);
+            return;
+          }
+
+          isChecking = true;
+          lastRefreshStartedAt = Date.now();
+          main.setAttribute('aria-busy', 'true');
+          loadingBar.classList.add('active');
+          if (showSkeleton) {
+            skeleton.hidden = false;
+            statusContent.hidden = true;
+          }
+
+          try {
+            if (statusApiUrl) {
+              await loadRemoteStatus();
+              hasSuccessfulRemoteStatus = true;
+            } else {
+              const results = await Promise.all(services.map(probeService));
+              services.forEach((service, index) => {
+                service.online = results[index];
+                service.tone = results[index] ? 'ok' : 'error';
+                service.statusLabel = results[index] ? 'Hoạt động' : 'Sự cố';
+              });
+            }
+            statusApiError = false;
+          } catch (error) {
+            console.error('Không thể tải API trạng thái:', error);
+            // Keep a verified result on screen during a short API outage. The
+            // summary only becomes an error when no successful data exists.
+            statusApiError = !hasSuccessfulRemoteStatus;
+          } finally {
+            renderStatus();
+            updateSummary();
+            updateTime();
+            skeleton.hidden = true;
+            statusContent.hidden = false;
+            main.setAttribute('aria-busy', 'false');
+            loadingBar.classList.remove('active');
+            refreshButton.classList.remove('loading');
+            isChecking = false;
+            scheduleStatusRefresh();
+          }
+        }
+
+        refreshStatuses = refreshStatusPage;
+        window.setTimeout(() => refreshStatuses(false), 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && Date.now() - lastRefreshStartedAt >= 15000) refreshStatuses(false);
+        });
+      })();
     </script>
   </body>
 </html>
