@@ -46,6 +46,9 @@
       @media (max-width:720px) { #themeSwitchBtn { margin-left:0; }.status-page { max-width:1120px; }.status-content,.skeleton-list { padding:15px; }.service-row,.skeleton-row { min-height:auto; margin-bottom:15px; padding:23px 20px; }.service-card-main { margin-bottom:20px; }.skeleton-row .skeleton.bars { margin-top:22px; } }
       @media (max-width:720px) { .status-content,.skeleton-list { padding:15px; }.service-row { margin-bottom:15px; padding:23px 20px; }.service-card-main { gap:15px; margin-bottom:20px; }.service-label { align-items:flex-start; flex-direction:column; gap:9px; }.service-label strong { font-size:1.08rem; }.service-label small { margin-top:5px; font-size:.82rem; }.uptime-number { padding-top:2px; font-size:.82rem; white-space:nowrap; }.uptime-bars { gap:5px; }.uptime-bar { height:32px; border-radius:4px; }.skeleton-row { min-height:125px; padding:24px 20px; }.skeleton-row .skeleton.bars { height:32px; margin-top:22px; }.uptime-tooltip { width:230px; padding:19px 20px; } }
       /* Compact, touch-friendly service cards for phones. */
+      .uptime-number { display:inline-flex; align-items:baseline; white-space:nowrap; }
+      .uptime-number small { margin-left:8px; }
+      .uptime-number small::before { margin-right:8px; color:var(--subtle); content:'·'; }
       @media (max-width:720px) {
         .status-page { padding:16px 14px 28px; }
         .status-hero { min-height:210px; padding:30px 23px; }
