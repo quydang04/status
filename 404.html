@@ -1,1 +1,156 @@
-not found :(
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Không tìm thấy trang - Quý Đặng Blog</title>
+    <!-- Sync theme instantly to prevent white flash (FOUC) -->
+    <script>
+        const pref = localStorage.getItem('themePreference') || 'system';
+        const isDark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDark) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+            document.addEventListener('DOMContentLoaded', function() {
+                document.body.classList.add('mdui-theme-layout-dark');
+            });
+        }
+    </script>
+    <link rel="stylesheet" href="https://unpkg.com/mdui@1.0.2/dist/css/mdui.min.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/assets/lib/styles.css">
+    <link rel="stylesheet" href="/assets/lib/theme.css">
+    <link rel="icon" href="https://static.quydang.name.vn/cdn/img/favicon.png">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: var(--bg-color, #f5f5f5);
+            font-family: 'Space Grotesk', sans-serif;
+            text-align: center;
+            overflow: hidden;
+        }
+        .error-container {
+            padding: 40px;
+            max-width: 500px;
+        }
+        .error-code {
+            font-size: 8rem;
+            font-weight: 700;
+            margin: 0;
+            background: linear-gradient(90deg, #3f51b5, #e91e63);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            line-height: 1;
+        }
+        .error-title {
+            font-size: 2rem;
+            font-weight: 600;
+            color: var(--text-color, #333);
+            margin: 10px 0 20px;
+        }
+        .error-desc {
+            font-size: 1.1rem;
+            color: var(--text-muted, #666);
+            margin-bottom: 30px;
+            line-height: 1.6;
+            padding: 0 15px;
+        }
+        /* Fix button alignment */
+        .home-btn {
+            border-radius: 30px;
+            padding: 0 24px;
+            font-weight: 500;
+            text-transform: none;
+            letter-spacing: 0.5px;
+            display: inline-flex !important;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            height: 48px;
+            line-height: 1;
+        }
+        .home-btn .mdui-icon {
+            margin: 0; /* reset mdui icon margin inside button */
+            font-size: 1.3rem; 
+        }
+        .redirect-msg {
+            margin-top: 25px;
+            font-size: 0.95rem;
+            color: var(--text-muted, #777);
+            opacity: 0.8;
+        }
+        .redirect-msg b {
+            color: var(--primary-color, #3f51b5);
+        }
+    
+        [data-theme="dark"] body {
+            background-color: var(--bg-color, #121212);
+        }
+        [data-theme="dark"] .error-title {
+            color: #ffffff;
+        }
+        [data-theme="dark"] .error-desc,
+        [data-theme="dark"] .redirect-msg {
+            color: #aaaaaa;
+        }
+        [data-theme="dark"] .redirect-msg b {
+            color: #ff80ab;
+        }
+    
+        @media (max-width: 600px) {
+            .error-code {
+                font-size: 5rem;
+            }
+            .error-title {
+                font-size: 1.5rem;
+            }
+            .error-desc {
+                font-size: 0.95rem;
+                padding: 0 10px;
+            }
+            .error-container {
+                padding: 20px 15px;
+            }
+            .home-btn {
+                padding: 0 20px;
+                height: 44px;
+            }
+        }
+    </style>
+
+
+</head>
+<body class="mdui-theme-primary-indigo mdui-theme-accent-pink theme-transition">
+    <div class="error-container fade-in">
+        <h1 class="error-code">404</h1>
+        <h2 class="error-title">Không tìm thấy trang</h2>
+        <p class="error-desc">Trang bạn đang tìm kiếm không tồn tại, đã bị xóa, hoặc tạm thời không thể truy cập.</p>
+        
+        <a href="/" class="mdui-btn mdui-btn-raised mdui-color-theme home-btn mdui-ripple">
+            <i class="mdui-icon material-icons">home</i> <span>Về trang chủ</span>
+        </a>
+
+        <div class="redirect-msg">Tự động chuyển về trang chủ sau <b id="countdown">5</b> giây...</div>
+    </div>
+
+    <script src="/assets/lib/theme.js"></script>
+    <script>
+        // Auto redirect logic
+        let count = 5;
+        const countdownEl = document.getElementById('countdown');
+        const timer = setInterval(() => {
+            count--;
+            if (countdownEl) countdownEl.textContent = count;
+            if (count <= 0) {
+                clearInterval(timer);
+                window.location.href = '/';
+            }
+        }, 1000);
+    </script>
+</body>
+</html>
