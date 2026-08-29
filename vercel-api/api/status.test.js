@@ -149,6 +149,59 @@ test('tự đồng bộ monitor nhưng không công khai ID', async () => {
   }
 });
 
+test('hỗ trợ mọi loại monitor mà không để lộ path, query hay port', async () => {
+  const restoreEnvironment = installEnvironment();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/monitors?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            { id: 1, friendlyName: 'HTTP', type: 'HTTP', url: 'https://web.example/private?token=secret', status: 'UP' },
+            { id: 2, friendlyName: 'Keyword', type: 'KEYWORD', url: 'https://keyword.example/hidden', status: 'UP' },
+            { id: 3, friendlyName: 'Ping', type: 'PING', url: '198.51.100.24', status: 'UP' },
+            { id: 4, friendlyName: 'Port', type: 'PORT', url: 'mail.example:587', status: 'UP' },
+            { id: 5, friendlyName: 'Heartbeat', type: 'HEARTBEAT', url: 'https://heartbeat.example/unique-secret', status: 'UP' },
+            { id: 6, friendlyName: 'DNS', type: 'DNS', hostname: 'dns.example:53', status: 'UP' },
+            { id: 7, friendlyName: 'UDP', type: 'UDP', host: 'udp.example:9000', status: 'UP' },
+            { id: 8, friendlyName: 'API', type: 'API', target: 'https://api.example/v1/private', status: 'UP' },
+            { id: 9, friendlyName: 'HTTP IP', type: 'HTTP', url: 'https://203.0.113.44/private', status: 'UP' },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes('/incidents?')) {
+      return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    }
+    if (String(url).includes('/stats/uptime')) {
+      return { ok: true, status: 200, json: async () => ({ uptime: 100 }) };
+    }
+    throw new Error(`URL upstream ngoài dự kiến: ${url}`);
+  };
+  try {
+    const handler = await freshHandler('monitor-types-safe-addresses');
+    const response = createResponse();
+    await handler(createRequest(), response);
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.body.services.map((service) => service.address), [
+      'web.example',
+      'keyword.example',
+      null,
+      'mail.example',
+      'heartbeat.example',
+      'dns.example',
+      'udp.example',
+      'api.example',
+      null,
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnvironment();
+  }
+});
+
 test('giới hạn cục bộ vẫn chặn burst vượt ngưỡng và trả CORS hợp lệ', async () => {
   const restoreEnvironment = installEnvironment();
   const upstream = installSuccessfulUpstream();

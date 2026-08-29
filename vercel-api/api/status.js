@@ -127,17 +127,38 @@ function getMonitorState(status) {
 function displayAddress(url) {
   const rawAddress = String(url || '').trim();
   try {
-    return new URL(rawAddress).hostname;
+    const hostname = new URL(rawAddress).hostname;
+    if (hostname) return hostname;
   } catch {
-    // Some monitor types can contain a non-URL value. Never expose a path,
-    // query string, credentials, or port in that fallback either.
-    const withoutProtocol = rawAddress.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
-    const hostname = withoutProtocol
-      .split(/[/?#]/, 1)[0]
-      .replace(/^.*@/, '')
-      .replace(/:\d+$/, '');
-    return hostname || 'Không có địa chỉ';
+    // Continue with the non-URL fallback below.
   }
+
+  // Some monitor types can contain a host/IP rather than a full URL. Never
+  // expose a path, query string, credentials, or port in that fallback either.
+  const withoutProtocol = rawAddress.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
+  const hostname = withoutProtocol
+    .split(/[/?#]/, 1)[0]
+    .replace(/^.*@/, '')
+    .replace(/:\d+$/, '');
+  return hostname || 'Không có địa chỉ';
+}
+
+function isIpAddress(value) {
+  const hostname = String(value || '').replace(/^\[|\]$/g, '');
+  const octets = hostname.split('.');
+  const isIpv4 = octets.length === 4
+    && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255);
+  return isIpv4 || hostname.includes(':');
+}
+
+function displayMonitorAddress(monitor) {
+  // HTTP, keyword, ping, port, heartbeat, DNS, UDP, and API monitors can use
+  // different target field names. Prefer the URL, then fall back to the host
+  // fields without ever exposing monitor credentials or request details.
+  const target = [monitor.url, monitor.host, monitor.hostname, monitor.address, monitor.target]
+    .find((value) => typeof value === 'string' && value.trim());
+  const address = displayAddress(target);
+  return isIpAddress(address) ? null : address;
 }
 
 function displayName(name) {
@@ -282,7 +303,7 @@ async function buildStatusPayload(apiKey) {
 
     return {
       name: displayName(monitor.friendlyName),
-      address: displayAddress(monitor.url),
+      address: displayMonitorAddress(monitor),
       online: state.online,
       tone: state.tone,
       statusLabel: state.label,
