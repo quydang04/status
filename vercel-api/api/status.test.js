@@ -46,17 +46,12 @@ async function freshHandler(label) {
   return (await import(`./status.js?${label}-${Date.now()}-${Math.random()}`)).default;
 }
 
-function installEnvironment(monitorIds = '1') {
+function installEnvironment() {
   const originalKey = process.env.UPTIMEROBOT_API_KEY;
-  const originalIds = process.env.STATUS_MONITOR_IDS;
   process.env.UPTIMEROBOT_API_KEY = 'test-only-key';
-  if (monitorIds == null) delete process.env.STATUS_MONITOR_IDS;
-  else process.env.STATUS_MONITOR_IDS = monitorIds;
   return () => {
     if (originalKey == null) delete process.env.UPTIMEROBOT_API_KEY;
     else process.env.UPTIMEROBOT_API_KEY = originalKey;
-    if (originalIds == null) delete process.env.STATUS_MONITOR_IDS;
-    else process.env.STATUS_MONITOR_IDS = originalIds;
   };
 }
 
@@ -82,6 +77,9 @@ function installSuccessfulUpstream() {
     }
     if (String(url).includes('/monitors/1/stats/uptime')) {
       return { ok: true, status: 200, json: async () => ({ uptime: 99.95 }) };
+    }
+    if (String(url).includes('/monitors/2/stats/uptime')) {
+      return { ok: true, status: 200, json: async () => ({ uptime: 100 }) };
     }
     throw new Error(`URL upstream ngoài dự kiến: ${url}`);
   };
@@ -113,42 +111,37 @@ test('từ chối hostname phụ trước khi gọi upstream', async () => {
   }
 });
 
-test('thiếu danh sách monitor thì đóng mặc định và không gọi upstream', async () => {
-  const restoreEnvironment = installEnvironment(null);
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    throw new Error('Không được gọi upstream');
-  };
-  const originalConsoleError = console.error;
-  console.error = () => {};
+test('không cần danh sách ID và tự đồng bộ tất cả monitor', async () => {
+  const restoreEnvironment = installEnvironment();
+  const upstream = installSuccessfulUpstream();
   try {
-    const handler = await freshHandler('allowlist-missing');
+    const handler = await freshHandler('automatic-monitors');
     const response = createResponse();
     await handler(createRequest(), response);
-    assert.equal(response.statusCode, 500);
-    assert.equal(calls, 0);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.services.length, 2);
+    assert.deepEqual(response.body.services.map((service) => service.name), ['Main Website', 'Private Monitor']);
+    assert.equal(upstream.calls(), 4);
   } finally {
-    console.error = originalConsoleError;
-    globalThis.fetch = originalFetch;
+    upstream.restore();
     restoreEnvironment();
   }
 });
 
-test('chỉ trả monitor được cho phép và không công khai ID', async () => {
-  const restoreEnvironment = installEnvironment('1');
+test('tự đồng bộ monitor nhưng không công khai ID', async () => {
+  const restoreEnvironment = installEnvironment();
   const upstream = installSuccessfulUpstream();
   try {
-    const handler = await freshHandler('allowlist-success');
+    const handler = await freshHandler('automatic-monitors-safe-output');
     const response = createResponse();
     await handler(createRequest(), response);
     assert.equal(response.statusCode, 200);
-    assert.equal(response.body.services.length, 1);
+    assert.equal(response.body.services.length, 2);
     assert.equal(response.body.services[0].name, 'Main Website');
     assert.equal(response.body.services[0].address, 'quydang.name.vn');
     assert.equal(Object.hasOwn(response.body.services[0], 'id'), false);
-    assert.equal(upstream.calls(), 3);
+    assert.equal(Object.hasOwn(response.body.services[1], 'id'), false);
+    assert.equal(upstream.calls(), 4);
     assert.equal(response.headers.get('vercel-cdn-cache-control'), 'max-age=60');
   } finally {
     upstream.restore();
@@ -157,7 +150,7 @@ test('chỉ trả monitor được cho phép và không công khai ID', async ()
 });
 
 test('giới hạn cục bộ vẫn chặn yêu cầu thứ tư trong cùng một phút', async () => {
-  const restoreEnvironment = installEnvironment('1');
+  const restoreEnvironment = installEnvironment();
   const upstream = installSuccessfulUpstream();
   try {
     const handler = await freshHandler('rate-limit');
@@ -168,15 +161,15 @@ test('giới hạn cục bộ vẫn chặn yêu cầu thứ tư trong cùng mộ
       responses.push(response);
     }
     assert.deepEqual(responses.map((response) => response.statusCode), [200, 200, 200, 429]);
-    assert.equal(upstream.calls(), 3);
+    assert.equal(upstream.calls(), 4);
   } finally {
     upstream.restore();
     restoreEnvironment();
   }
 });
 
-test('các thống kê monitor chạy song song trong ngân sách hàm', async () => {
-  const restoreEnvironment = installEnvironment('1,2,3,4,5,6,7');
+test('các thống kê monitor được giới hạn để không vượt quota UptimeRobot', async () => {
+  const restoreEnvironment = installEnvironment();
   const originalFetch = globalThis.fetch;
   let activeStats = 0;
   let peakStats = 0;
@@ -215,8 +208,8 @@ test('các thống kê monitor chạy song song trong ngân sách hàm', async (
     await handler(createRequest(), response);
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.services.length, 7);
-    assert.equal(calls, 9);
-    assert.equal(peakStats, 7);
+    assert.equal(calls, 6);
+    assert.equal(peakStats, 4);
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();
@@ -260,6 +253,39 @@ test('một monitor hoặc lịch sử lỗi không làm hỏng toàn bộ trạ
     assert.equal(response.body.services[0].history[29].state, 'unknown');
   } finally {
     console.warn = originalConsoleWarn;
+    globalThis.fetch = originalFetch;
+    restoreEnvironment();
+  }
+});
+
+test('pause và start trên UptimeRobot được phản ánh thành trạng thái trang', async () => {
+  const restoreEnvironment = installEnvironment();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/monitors?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            { id: 1, friendlyName: 'Paused service', url: 'https://paused.example', status: 'PAUSED' },
+            { id: 2, friendlyName: 'Starting service', url: 'https://starting.example', status: 'STARTED' },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes('/incidents?')) return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    if (String(url).includes('/stats/uptime')) return { ok: true, status: 200, json: async () => ({ uptime: 100 }) };
+    throw new Error(`URL upstream ngoài dự kiến: ${url}`);
+  };
+  try {
+    const handler = await freshHandler('pause-start-state');
+    const response = createResponse();
+    await handler(createRequest(), response);
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.body.services.map((service) => service.statusLabel), ['Tạm dừng', 'Đang kiểm tra']);
+    assert.deepEqual(response.body.services.map((service) => service.tone), ['paused', 'paused']);
+  } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();
   }

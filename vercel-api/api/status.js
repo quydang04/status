@@ -1,9 +1,11 @@
 const UPTIMEROBOT_API = 'https://api.uptimerobot.com/v3';
 const HISTORY_DAYS = 30;
-const MAX_MONITORS = 7;
-// A short CDN cache makes monitor edits visible promptly while keeping the
-// worst-case v3 API usage below UptimeRobot's 10 requests/minute free limit:
-// 1 monitor list + 1 incident list + at most 7 uptime requests = 9 calls.
+const MAX_MONITORS = 50;
+const MAX_STATS_REQUESTS_PER_REFRESH = 4;
+const SUPPLEMENTARY_CACHE_SECONDS = 60;
+// Monitor state is fetched each minute. Incident history and uptime values are
+// refreshed in small batches, keeping every refresh below the Free plan's
+// 10-request/minute limit even with a full monitor list.
 const CACHE_SECONDS = 60;
 const STALE_CACHE_SECONDS = 60 * 60;
 const STATUS_ORIGIN = 'https://status.quydang.name.vn';
@@ -15,6 +17,11 @@ const MAX_REQUESTS_PER_WINDOW = 3;
 let cachedPayload = null;
 let cachedAt = 0;
 let loadingPayload = null;
+let cachedIncidents = null;
+let cachedIncidentsAt = 0;
+let cachedIncidentsStart = '';
+let nextStatsOffset = 0;
+const uptimeStatsCache = new Map();
 const requestBuckets = new Map();
 
 function setHeaders(response) {
@@ -59,7 +66,9 @@ async function uptimeRobotGet(path, apiKey) {
 
       if (upstream.ok) return upstream.json();
       lastError = new Error(`UptimeRobot trả về mã HTTP ${upstream.status}`);
-      if (upstream.status !== 429 && upstream.status < 500) break;
+      // Retrying 429 consumes more of an already exhausted quota. Let cached
+      // data carry the page until the next normal refresh instead.
+      if (upstream.status === 429 || upstream.status < 500) break;
     } catch (error) {
       lastError = error;
       if (attempt === 1) break;
@@ -97,8 +106,12 @@ function getMonitorState(status) {
     case 'UP':
       return { online: true, tone: 'ok', label: 'Hoạt động' };
     case 'PAUSED':
+    case 'PAUSING':
+    case 'STOPPED':
       return { online: null, tone: 'paused', label: 'Tạm dừng' };
     case 'STARTED':
+    case 'STARTING':
+    case 'PENDING':
       return { online: null, tone: 'paused', label: 'Đang kiểm tra' };
     case 'LOOKS_DOWN':
       return { online: false, tone: 'error', label: 'Có thể lỗi' };
@@ -173,58 +186,88 @@ async function getIncidents(apiKey, start) {
 }
 
 async function getIncidentsSafely(apiKey, start) {
+  const rangeKey = start.toISOString();
+  const cacheIsFresh = cachedIncidents
+    && cachedIncidentsStart === rangeKey
+    && Date.now() - cachedIncidentsAt < SUPPLEMENTARY_CACHE_SECONDS * 1000;
+
+  if (cacheIsFresh) return { incidents: cachedIncidents, available: true };
+
   try {
-    return { incidents: await getIncidents(apiKey, start), available: true };
+    const incidents = await getIncidents(apiKey, start);
+    cachedIncidents = incidents;
+    cachedIncidentsAt = Date.now();
+    cachedIncidentsStart = rangeKey;
+    return { incidents, available: true };
   } catch (error) {
     // Incident history is supplementary. A permission or temporary upstream
     // failure must not take the whole status page down.
     console.warn('Không thể tải lịch sử sự cố UptimeRobot:', error?.message || 'Lỗi không xác định');
+    if (cachedIncidents && cachedIncidentsStart === rangeKey) {
+      return { incidents: cachedIncidents, available: true };
+    }
     return { incidents: [], available: false };
   }
 }
 
-function selectedMonitorIds() {
-  const monitorIds = (process.env.STATUS_MONITOR_IDS || '')
-    .split(',')
-    .map((id) => id.trim())
-    .filter(Boolean);
+function chooseMonitorsForStats(monitors) {
+  const now = Date.now();
+  const missingStats = monitors.filter((monitor) => !uptimeStatsCache.has(String(monitor.id)));
+  const staleStats = monitors.filter((monitor) => {
+    const cached = uptimeStatsCache.get(String(monitor.id));
+    return cached && now - cached.updatedAt >= SUPPLEMENTARY_CACHE_SECONDS * 1000;
+  });
+  const candidates = missingStats.length > 0 ? [...missingStats, ...staleStats] : staleStats;
 
-  if (monitorIds.length === 0 || monitorIds.length > MAX_MONITORS || monitorIds.some((id) => !/^\d+$/.test(id))) {
-    throw new Error('STATUS_MONITOR_IDS chưa được cấu hình hợp lệ.');
-  }
+  if (candidates.length <= MAX_STATS_REQUESTS_PER_REFRESH) return candidates;
 
-  return new Set(monitorIds);
+  const start = missingStats.length > 0 ? 0 : nextStatsOffset % candidates.length;
+  const selected = Array.from(
+    { length: MAX_STATS_REQUESTS_PER_REFRESH },
+    (_, index) => candidates[(start + index) % candidates.length],
+  );
+  nextStatsOffset = (start + selected.length) % candidates.length;
+  return selected;
 }
 
-async function buildStatusPayload(apiKey, allowedMonitorIds) {
+async function refreshUptimeStats(monitors, start, now, apiKey) {
+  const activeMonitorIds = new Set(monitors.map((monitor) => String(monitor.id)));
+  for (const monitorId of uptimeStatsCache.keys()) {
+    if (!activeMonitorIds.has(monitorId)) uptimeStatsCache.delete(monitorId);
+  }
+
+  const monitorsToRefresh = chooseMonitorsForStats(monitors);
+  const results = await Promise.allSettled(monitorsToRefresh.map((monitor) => uptimeRobotGet(
+    `/monitors/${encodeURIComponent(monitor.id)}/stats/uptime?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(now.toISOString())}`,
+    apiKey,
+  )));
+
+  results.forEach((result, index) => {
+    const monitor = monitorsToRefresh[index];
+    if (result.status === 'fulfilled') {
+      uptimeStatsCache.set(String(monitor.id), { value: result.value, updatedAt: Date.now() });
+      return;
+    }
+    console.warn(`Không thể tải thống kê uptime cho monitor ${monitor.id}:`, result.reason?.message || 'Lỗi không xác định');
+  });
+}
+
+async function buildStatusPayload(apiKey) {
   const { start, now } = getDateRange();
   const monitorResult = await uptimeRobotGet('/monitors?limit=50', apiKey);
   const monitors = (Array.isArray(monitorResult.data) ? monitorResult.data : [])
-    .filter((monitor) => allowedMonitorIds.has(String(monitor.id)))
     .slice(0, MAX_MONITORS);
 
   if (monitors.length === 0) {
-    throw new Error('Không tìm thấy monitor công khai nào đã được cho phép.');
-  }
-
-  if (monitors.length !== allowedMonitorIds.size) {
-    console.warn('Một hoặc nhiều monitor trong STATUS_MONITOR_IDS không còn khả dụng.');
+    throw new Error('Không tìm thấy monitor nào trên UptimeRobot.');
   }
 
   const incidentsPromise = getIncidentsSafely(apiKey, start);
-  const statsResults = await Promise.allSettled(monitors.map((monitor) => uptimeRobotGet(
-      `/monitors/${encodeURIComponent(monitor.id)}/stats/uptime?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(now.toISOString())}`,
-      apiKey,
-  )));
+  await refreshUptimeStats(monitors, start, now, apiKey);
   const { incidents, available: hasIncidentData } = await incidentsPromise;
-  const services = monitors.map((monitor, index) => {
-    const statsResult = statsResults[index];
-    const stats = statsResult.status === 'fulfilled' ? statsResult.value : null;
+  const services = monitors.map((monitor) => {
+    const stats = uptimeStatsCache.get(String(monitor.id))?.value || null;
     const state = getMonitorState(monitor.status);
-
-    if (!stats) {
-      console.warn(`Không thể tải thống kê uptime cho monitor ${monitor.id}:`, statsResult.reason?.message || 'Lỗi không xác định');
-    }
 
     return {
       name: displayName(monitor.friendlyName),
@@ -244,13 +287,13 @@ async function buildStatusPayload(apiKey, allowedMonitorIds) {
   };
 }
 
-async function getStatusPayload(apiKey, allowedMonitorIds) {
+async function getStatusPayload(apiKey) {
   if (cachedPayload && Date.now() - cachedAt < CACHE_SECONDS * 1000) {
     return cachedPayload;
   }
 
   if (!loadingPayload) {
-    loadingPayload = buildStatusPayload(apiKey, allowedMonitorIds)
+    loadingPayload = buildStatusPayload(apiKey)
       .then((payload) => {
         cachedPayload = payload;
         cachedAt = Date.now();
@@ -357,18 +400,8 @@ export default async function handler(request, response) {
     return;
   }
 
-  let allowedMonitorIds;
   try {
-    allowedMonitorIds = selectedMonitorIds();
-  } catch (error) {
-    response.setHeader('Cache-Control', 'no-store');
-    console.error('Cấu hình monitor không hợp lệ:', error?.message || 'Lỗi không xác định');
-    response.status(500).json({ error: 'API trạng thái chưa được cấu hình.' });
-    return;
-  }
-
-  try {
-    const payload = await getStatusPayload(apiKey, allowedMonitorIds);
+    const payload = await getStatusPayload(apiKey);
     setSuccessCacheHeaders(response);
     response.status(200).json(payload);
   } catch (error) {

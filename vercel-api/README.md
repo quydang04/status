@@ -24,7 +24,8 @@ It keeps the UptimeRobot API key on Vercel, reads monitor status plus 30-day upt
 3. In the Vercel project, open **Settings → Environment Variables** and add:
 
    - `UPTIMEROBOT_API_KEY`: the **Read-only API Key** from UptimeRobot.
-   - `STATUS_MONITOR_IDS`: danh sách tối đa 7 ID monitor công khai, phân tách bằng dấu phẩy. API sẽ từ chối hoạt động nếu danh sách này thiếu hoặc không hợp lệ, thay vì tự động công khai mọi monitor trong tài khoản.
+
+   API tự lấy tối đa 50 monitor từ tài khoản UptimeRobot. Khi bạn tạo, clone, sửa, xoá, tạm dừng hoặc bật lại monitor, trang status sẽ phản ánh thay đổi đó ở lần đồng bộ kế tiếp (tối đa một phút).
 
 4. Deploy again so the secret is available:
 
