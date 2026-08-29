@@ -66,7 +66,7 @@ function installSuccessfulUpstream() {
         status: 200,
         json: async () => ({
           data: [
-            { id: 1, friendlyName: 'Main Website', url: 'https://quydang.name.vn/private/path', status: 'UP' },
+            { id: 1, friendlyName: 'Main Website', url: 'https://viewer:private@quydang.name.vn:8443/private/path?token=secret#fragment', status: 'UP' },
             { id: 2, friendlyName: 'Private Monitor', url: 'https://private.example/secret', status: 'UP' },
           ],
         }),
@@ -149,19 +149,23 @@ test('tự đồng bộ monitor nhưng không công khai ID', async () => {
   }
 });
 
-test('giới hạn cục bộ vẫn chặn yêu cầu thứ tư trong cùng một phút', async () => {
+test('giới hạn cục bộ vẫn chặn burst vượt ngưỡng và trả CORS hợp lệ', async () => {
   const restoreEnvironment = installEnvironment();
   const upstream = installSuccessfulUpstream();
   try {
     const handler = await freshHandler('rate-limit');
     const responses = [];
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 13; index += 1) {
       const response = createResponse();
       await handler(createRequest(), response);
       responses.push(response);
     }
-    assert.deepEqual(responses.map((response) => response.statusCode), [200, 200, 200, 429]);
+    assert.deepEqual(responses.map((response) => response.statusCode), [
+      ...Array(12).fill(200),
+      429,
+    ]);
     assert.equal(upstream.calls(), 4);
+    assert.equal(responses.at(-1).headers.get('access-control-allow-origin'), 'https://status.quydang.name.vn');
   } finally {
     upstream.restore();
     restoreEnvironment();

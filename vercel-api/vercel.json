@@ -5,6 +5,18 @@
       "maxDuration": 10
     }
   },
+  "headers": [
+    {
+      "source": "/api/status",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "https://status.quydang.name.vn" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" },
+        { "key": "Access-Control-Allow-Headers", "value": "Accept" },
+        { "key": "Access-Control-Expose-Headers", "value": "Retry-After, X-Status-Data-Stale" },
+        { "key": "Vary", "value": "Origin" }
+      ]
+    }
+  ],
   "routes": [
     {
       "src": "/api/status",

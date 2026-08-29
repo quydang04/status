@@ -12,7 +12,9 @@ const STATUS_ORIGIN = 'https://status.quydang.name.vn';
 const STATUS_HOST = 'status-api.quydang.name.vn';
 const UPSTREAM_TIMEOUT_MS = 4000;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS_PER_WINDOW = 3;
+// The browser coalesces refreshes and Vercel caches successful results, while
+// this remains a last-resort guard for direct API abuse.
+const MAX_REQUESTS_PER_WINDOW = 12;
 
 let cachedPayload = null;
 let cachedAt = 0;
@@ -28,6 +30,7 @@ function setHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', STATUS_ORIGIN);
   response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Accept');
+  response.setHeader('Access-Control-Expose-Headers', 'Retry-After, X-Status-Data-Stale');
   response.setHeader('Access-Control-Max-Age', '86400');
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   response.setHeader('Vary', 'Origin');
@@ -122,10 +125,18 @@ function getMonitorState(status) {
 }
 
 function displayAddress(url) {
+  const rawAddress = String(url || '').trim();
   try {
-    return new URL(url).host;
+    return new URL(rawAddress).hostname;
   } catch {
-    return url || 'Không có địa chỉ';
+    // Some monitor types can contain a non-URL value. Never expose a path,
+    // query string, credentials, or port in that fallback either.
+    const withoutProtocol = rawAddress.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
+    const hostname = withoutProtocol
+      .split(/[/?#]/, 1)[0]
+      .replace(/^.*@/, '')
+      .replace(/:\d+$/, '');
+    return hostname || 'Không có địa chỉ';
   }
 }
 
