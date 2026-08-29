@@ -161,6 +161,28 @@ function displayMonitorAddress(monitor) {
   return isIpAddress(address) ? null : address;
 }
 
+function getMonitorIntervalSeconds(monitor) {
+  const rawInterval = [
+    monitor.intervalSeconds,
+    monitor.monitorInterval,
+    monitor.checkInterval,
+    monitor.interval,
+  ].find((value) => value !== null && value !== undefined && String(value).trim() !== '');
+
+  if (typeof rawInterval === 'string') {
+    const compactInterval = rawInterval.trim().toLowerCase().match(/^(\d+)\s*([smh])$/);
+    if (compactInterval) {
+      const amount = Number(compactInterval[1]);
+      const multiplier = { s: 1, m: 60, h: 3600 }[compactInterval[2]];
+      const seconds = amount * multiplier;
+      return Number.isSafeInteger(seconds) && seconds >= 10 && seconds <= 86400 ? seconds : null;
+    }
+  }
+
+  const seconds = Number(rawInterval);
+  return Number.isSafeInteger(seconds) && seconds >= 10 && seconds <= 86400 ? seconds : null;
+}
+
 function displayName(name) {
   return String(name || '').trim() || 'Dịch vụ chưa đặt tên';
 }
@@ -304,6 +326,7 @@ async function buildStatusPayload(apiKey) {
     return {
       name: displayName(monitor.friendlyName),
       address: displayMonitorAddress(monitor),
+      checkIntervalSeconds: getMonitorIntervalSeconds(monitor),
       online: state.online,
       tone: state.tone,
       statusLabel: state.label,
